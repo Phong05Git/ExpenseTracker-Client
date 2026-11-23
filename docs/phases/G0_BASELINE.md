@@ -32,3 +32,18 @@ Chỉ thực hiện một mã mỗi lượt. Đọc AGENTS.md và PROGRESS.md; k
 - Bảo mật: tuân thủ AGENTS.md; dùng fixture giả, không giảm kiểm soát bảo mật. Không tự thay đổi API/schema hoặc cấu hình thật.
 - Nghiệm thu: Lưu lệnh, exit code, test fail và blocker.
 - Xác minh: ghi lệnh build/test hoặc bằng chứng khảo sát/thiết kế phù hợp; ghi kết quả thật, blocker, diff và commit gốc vào PROGRESS.md. Nếu không chạy được, ghi chưa kiểm thử và dừng tại gate.
+
+
+## Ký nghiệm thu G0 — 2026-11-23
+
+Operator đã ký phạm vi source/test baseline cô lập cho Backend và Android. Các tiêu chí lịch sử ở trên tiếp tục là căn cứ nghiệm thu.
+
+| Gate | Trạng thái |
+| --- | --- |
+| G0.01 | CLOSED — ISOLATED BASELINE |
+| G0.02 | CLOSED — ISOLATED BASELINE, WITH ACCEPTED TOOLING RISK |
+| G0.03 | CLOSED — ISOLATED MIGRATION BASELINE |
+| G0.04 | CLOSED — SOURCE/TEST BASELINE BOTH |
+| G0 | CLOSED — SOURCE/TEST BASELINE ONLY |
+
+Hồ sơ `Backend/docs/G0_FINAL_SIGNOFF.md` lưu fingerprint, evidence và quyết định chấp nhận rủi ro. Production deployment **NOT APPROVED**. Deployment gates **OPEN**.
