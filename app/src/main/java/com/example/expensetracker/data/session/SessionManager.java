@@ -4,6 +4,7 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 
 import io.reactivex.rxjava3.core.Observable;
+import io.reactivex.rxjava3.subjects.BehaviorSubject;
 import io.reactivex.rxjava3.subjects.PublishSubject;
 import io.reactivex.rxjava3.subjects.Subject;
 
@@ -11,6 +12,8 @@ import io.reactivex.rxjava3.subjects.Subject;
 public final class SessionManager {
     private final Subject<Object> sessionExpiredSubject =
             PublishSubject.<Object>create().toSerialized();
+    private final Subject<Long> sessionGenerationSubject =
+            BehaviorSubject.createDefault(0L).toSerialized();
 
     private boolean sessionExpired;
     private boolean sessionActive;
@@ -24,6 +27,10 @@ public final class SessionManager {
         return sessionExpiredSubject.hide();
     }
 
+    public Observable<Long> observeSessionGeneration() {
+        return sessionGenerationSubject.hide();
+    }
+
     public synchronized void notifySessionExpired() {
         if (sessionExpired) {
             return;
@@ -32,6 +39,7 @@ public final class SessionManager {
         sessionExpired = true;
         sessionActive = false;
         sessionGeneration++;
+        sessionGenerationSubject.onNext(sessionGeneration);
         sessionExpiredSubject.onNext(new Object());
     }
 
@@ -39,6 +47,7 @@ public final class SessionManager {
         sessionGeneration++;
         sessionExpired = true;
         sessionActive = false;
+        sessionGenerationSubject.onNext(sessionGeneration);
         sessionExpiredSubject.onNext(new Object());
     }
 
@@ -50,6 +59,11 @@ public final class SessionManager {
         sessionExpired = false;
         sessionActive = true;
         sessionGeneration++;
+        sessionGenerationSubject.onNext(sessionGeneration);
+    }
+
+    public synchronized boolean isCurrentSession(long generation) {
+        return sessionGeneration == generation && sessionActive && !sessionExpired;
     }
 
     public synchronized boolean isSessionActive() {
