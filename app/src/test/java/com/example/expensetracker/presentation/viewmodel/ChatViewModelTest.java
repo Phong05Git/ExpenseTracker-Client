@@ -116,7 +116,7 @@ public class ChatViewModelTest {
         assertEquals(1, state().sessions().page());
         assertEquals(2, state().sessions().items().size());
 
-        viewModel.loadNextSessions();
+        viewModel.retrySessions();
         last(repository.sessions).onSuccess(page(2, 20, 21, 2, session(3), session(7)));
         main.triggerActions();
         assertEquals(Arrays.asList(1, 2, 2), repository.sessionPages);
@@ -129,6 +129,30 @@ public class ChatViewModelTest {
         viewModel.loadNextSessions();
         io.triggerActions();
         assertEquals(3, repository.sessions.size());
+    }
+
+    @Test
+    public void retryRefreshAfterCreateRequestsPageOneEvenWhenMorePagesWereLoaded() {
+        viewModel.loadNextSessions();
+        last(repository.sessions).onSuccess(page(1, 20, 41, 3, session(9)));
+        main.triggerActions();
+        viewModel.loadNextSessions();
+        last(repository.sessions).onSuccess(page(2, 20, 41, 3, session(3)));
+        main.triggerActions();
+
+        viewModel.createSession(null);
+        last(repository.creates).onSuccess(Resource.success(session(12)));
+        main.triggerActions();
+        last(repository.sessions).onSuccess(Resource.error("Refresh failed"));
+        main.triggerActions();
+        assertEquals(2, state().sessions().page());
+        assertEquals(ERROR, state().sessions().status());
+
+        viewModel.retrySessions();
+        last(repository.sessions).onSuccess(page(1, 20, 42, 3, session(12)));
+        main.triggerActions();
+        assertEquals(Arrays.asList(1, 2, 1, 1), repository.sessionPages);
+        assertEquals(12, state().sessions().items().get(0).getId());
     }
 
     @Test
@@ -194,7 +218,7 @@ public class ChatViewModelTest {
         assertEquals(ERROR, state().messages().status());
         assertEquals("Message list failed", state().messages().error());
 
-        viewModel.loadNextMessages();
+        viewModel.retryMessages();
         last(repository.messages).onSuccess(page(1, 30, 0, 0));
         main.triggerActions();
         assertEquals(EMPTY, state().messages().status());

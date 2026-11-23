@@ -73,6 +73,8 @@ public class ChatViewModel extends ViewModel {
     private long selection;
     private boolean cleared;
     private Integer openSessionId;
+    private int requestedSessionPage;
+    private int requestedMessagePage;
     private ChatPageState<ChatSession> sessions = ChatPageState.idle();
     private ChatPageState<ChatMessage> messages = ChatPageState.idle();
     private final List<ChatMessage> sentMessages = new ArrayList<>();
@@ -120,6 +122,12 @@ public class ChatViewModel extends ViewModel {
         if (synchronizeSession() && !pending.containsKey(Operation.SESSION_PAGE)
                 && (sessions.page() == 0 || sessions.hasMore())) {
             loadSessions(sessions.page() + 1);
+        }
+    }
+
+    public void retrySessions() {
+        if (synchronizeSession() && sessions.status() == ChatPageState.Status.ERROR) {
+            loadSessions(requestedSessionPage);
         }
     }
 
@@ -174,6 +182,13 @@ public class ChatViewModel extends ViewModel {
         }
     }
 
+    public void retryMessages() {
+        if (synchronizeSession() && openSessionId != null
+                && messages.status() == ChatPageState.Status.ERROR) {
+            loadMessages(openSessionId, requestedMessagePage);
+        }
+    }
+
     public void sendMessage(String content) {
         if (!synchronizeSession() || openSessionId == null || pending.containsKey(Operation.SEND)) {
             return;
@@ -198,6 +213,7 @@ public class ChatViewModel extends ViewModel {
     }
 
     private void loadSessions(int page) {
+        requestedSessionPage = page;
         sessions = sessions.loading();
         request(Operation.SESSION_PAGE, () -> getSessions.execute(page, SESSION_PAGE_SIZE),
                 "Lỗi tải danh sách phiên chat.", result -> {
@@ -209,6 +225,7 @@ public class ChatViewModel extends ViewModel {
     }
 
     private void loadMessages(int sessionId, int page) {
+        requestedMessagePage = page;
         messages = messages.loading();
         request(Operation.MESSAGE_PAGE, () -> getMessages.execute(sessionId, page, MESSAGE_PAGE_SIZE),
                 "Lỗi tải danh sách tin nhắn.", result -> {

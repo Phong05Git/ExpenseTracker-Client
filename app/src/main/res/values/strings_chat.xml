@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_title">Trợ lý tài chính</string>
+    <string name="chat_create">Phiên mới</string>
+    <string name="chat_sign_in">Đăng nhập để xem phiên chat.</string>
+    <string name="chat_choose_session">Chọn hoặc tạo phiên để xem tin nhắn.</string>
+    <string name="chat_no_sessions">Chưa có phiên chat.</string>
+    <string name="chat_no_messages">Chưa có tin nhắn trong phiên này.</string>
+    <string name="chat_loading_sessions">Đang tải phiên chat…</string>
+    <string name="chat_loading_messages">Đang tải tin nhắn…</string>
+    <string name="chat_more_sessions">Thêm phiên</string>
+    <string name="chat_more_messages">Thêm tin nhắn</string>
+    <string name="chat_retry">Thử lại</string>
+    <string name="chat_creating">Đang tạo phiên…</string>
+    <string name="chat_sending">Đang gửi tin nhắn…</string>
+    <string name="chat_send">Gửi tin nhắn</string>
+    <string name="chat_message_hint">Nhập tin nhắn…</string>
+    <string name="chat_role_user">Bạn</string>
+    <string name="chat_role_assistant">Trợ lý</string>
+</resources>
