@@ -3,11 +3,13 @@ package com.example.expensetracker.di;
 import com.example.expensetracker.data.repository.AuthRepositoryImpl;
 import com.example.expensetracker.data.repository.BudgetRepositoryImpl;
 import com.example.expensetracker.data.repository.CategoryRepositoryImpl;
+import com.example.expensetracker.data.repository.ChatRepositoryImpl;
 import com.example.expensetracker.data.repository.ReportRepositoryImpl;
 import com.example.expensetracker.data.repository.UserRepositoryImpl;
 import com.example.expensetracker.domain.repository.AuthRepository;
 import com.example.expensetracker.domain.repository.BudgetRepository;
 import com.example.expensetracker.domain.repository.CategoryRepository;
+import com.example.expensetracker.domain.repository.ChatRepository;
 import com.example.expensetracker.domain.repository.ReportRepository;
 import com.example.expensetracker.domain.repository.UserRepository;
 
@@ -56,4 +58,9 @@ public abstract class RepositoryModule {
     @Singleton
     abstract BudgetRepository bindBudgetRepository(
             BudgetRepositoryImpl implementation);
+
+    @Binds
+    @Singleton
+    abstract ChatRepository bindChatRepository(
+            ChatRepositoryImpl implementation);
 }
