@@ -18,6 +18,7 @@ keystore.properties
 .idea/
 apk-check/
 app/release/
+/ExpenseTracker_Android.zip
 .gradle/
 build/
 */build/
