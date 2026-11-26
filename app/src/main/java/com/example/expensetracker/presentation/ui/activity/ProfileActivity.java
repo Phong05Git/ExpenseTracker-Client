@@ -165,6 +165,7 @@ public final class ProfileActivity extends AppCompatActivity {
                 sessionManager
                         .observeSessionExpired()
                         .observeOn(AndroidSchedulers.mainThread())
+                        .filter(ignored -> sessionManager.isSessionExpired())
                         .subscribe(value -> openLoginActivity()));
     }
 
@@ -303,14 +304,13 @@ public final class ProfileActivity extends AppCompatActivity {
 
     private void onLogoutSuccess() {
         itemLogout.setEnabled(true);
-        sessionManager.reset();
-        openLoginActivity();
+        if (!sessionManager.isSessionActive()) {
+            openLoginActivity();
+        }
     }
 
     private void onLogoutError(Throwable throwable) {
-        itemLogout.setEnabled(true);
-        sessionManager.reset();
-        openLoginActivity();
+        onLogoutSuccess();
     }
 
     private void openLoginActivity() {

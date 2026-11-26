@@ -9,7 +9,6 @@ import com.example.expensetracker.MainActivity;
 import com.example.expensetracker.R;
 import com.example.expensetracker.data.prefs.TokenManager;
 import com.example.expensetracker.data.session.SessionManager;
-import com.example.expensetracker.domain.model.TokenData;
 
 import javax.inject.Inject;
 
@@ -37,20 +36,14 @@ public final class SplashActivity extends AppCompatActivity {
             boolean hasSession = false;
 
             try {
-                TokenData tokenData =
-                        tokenManager.getTokenData().blockingGet();
-
-                hasSession = tokenData.getAccessToken() != null
-                        && !tokenData.getAccessToken().isBlank()
-                        && tokenData.getRefreshToken() != null
-                        && !tokenData.getRefreshToken().isBlank();
+                hasSession = sessionManager.readCredentials(tokenManager.getTokenData()) != null;
             } catch (Exception ignored) {
             }
 
             boolean finalHasSession = hasSession;
 
             runOnUiThread(() -> {
-                if (finalHasSession) {
+                if (finalHasSession && sessionManager.isSessionActive()) {
                     openMainActivity();
                 } else {
                     openLoginActivity();
@@ -60,8 +53,6 @@ public final class SplashActivity extends AppCompatActivity {
     }
 
     private void openMainActivity() {
-        sessionManager.reset();
-
         Intent intent = new Intent(this, MainActivity.class);
 
         intent.addFlags(

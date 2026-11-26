@@ -67,7 +67,7 @@ public final class TokenManager {
     }
 
     public Completable saveTokenData(TokenData tokenData) {
-        return dataStore
+        return Completable.defer(() -> dataStore
                 .updateDataAsync(preferences ->
                         Single.fromCallable(() -> {
                             MutablePreferences mutablePreferences =
@@ -95,11 +95,11 @@ public final class TokenManager {
 
                             return mutablePreferences;
                         }))
-                .ignoreElement();
+                .ignoreElement());
     }
 
     public Completable clear() {
-        return dataStore
+        return Completable.defer(() -> dataStore
                 .updateDataAsync(preferences ->
                         Single.fromCallable(() -> {
                             MutablePreferences mutablePreferences =
@@ -109,7 +109,7 @@ public final class TokenManager {
 
                             return mutablePreferences;
                         }))
-                .ignoreElement();
+                .ignoreElement());
     }
 
     private TokenData toTokenData(Preferences preferences) {

@@ -4,6 +4,7 @@ import static com.example.expensetracker.presentation.viewmodel.ChatPageState.St
 import static com.example.expensetracker.presentation.viewmodel.ChatPageState.Status.ERROR;
 import static com.example.expensetracker.presentation.viewmodel.ChatPageState.Status.IDLE;
 import static com.example.expensetracker.presentation.viewmodel.ChatPageState.Status.LOADING;
+import static com.example.expensetracker.presentation.viewmodel.ChatPageState.Status.RELOAD_REQUIRED;
 import static com.example.expensetracker.presentation.viewmodel.ChatPageState.Status.SUCCESS;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -34,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.TestScheduler;
@@ -106,7 +108,7 @@ public class ChatViewModelTest {
     public void sessionsAppendInServerOrderAndRetryFailedPageWithoutLosingItems() {
         viewModel.loadNextSessions();
         viewModel.loadNextSessions();
-        last(repository.sessions).onSuccess(page(1, 20, 21, 2, session(9), session(3)));
+        last(repository.sessions).onSuccess(sessionPage(1, 21, 1, 20));
         main.triggerActions();
 
         viewModel.loadNextSessions();
@@ -114,14 +116,13 @@ public class ChatViewModelTest {
         main.triggerActions();
         assertEquals(ERROR, state().sessions().status());
         assertEquals(1, state().sessions().page());
-        assertEquals(2, state().sessions().items().size());
+        assertEquals(sessionIds(1, 20), loadedSessionIds());
 
         viewModel.retrySessions();
-        last(repository.sessions).onSuccess(page(2, 20, 21, 2, session(3), session(7)));
+        last(repository.sessions).onSuccess(sessionPage(2, 21, 21, 21));
         main.triggerActions();
         assertEquals(Arrays.asList(1, 2, 2), repository.sessionPages);
-        assertEquals(Arrays.asList(9, 3, 7),
-                state().sessions().items().stream().map(ChatSession::getId).toList());
+        assertEquals(sessionIds(1, 21), loadedSessionIds());
         assertEquals(20, state().sessions().pageSize());
         assertEquals(21, state().sessions().totalItems());
         assertEquals(2, state().sessions().totalPages());
@@ -132,12 +133,127 @@ public class ChatViewModelTest {
     }
 
     @Test
+    public void overlappingSessionsRequireExplicitReloadAndKeepAcceptedRows() {
+        viewModel.loadNextSessions();
+        completeSessions(sessionPage(1, 21, 1, 20));
+        viewModel.loadNextSessions();
+        completeSessions(sessionPage(2, 21, 20, 20));
+
+        assertEquals(RELOAD_REQUIRED, state().sessions().status());
+        assertEquals(sessionIds(1, 20), loadedSessionIds());
+        assertEquals(1, state().sessions().page());
+        assertEquals(21, state().sessions().totalItems());
+        assertFalse(state().sessions().hasMore());
+        viewModel.loadNextSessions();
+        viewModel.retrySessions();
+        io.triggerActions();
+        assertEquals(List.of(1, 2), repository.sessionPages);
+
+        viewModel.refreshSessions();
+        assertEquals(LOADING, state().sessions().status());
+        assertEquals(sessionIds(1, 20), loadedSessionIds());
+        completeSessions(sessionPage(1, 21, 2, 21));
+        viewModel.loadNextSessions();
+        completeSessions(sessionPage(2, 21, 1, 1));
+        List<Integer> expected = new ArrayList<>(sessionIds(2, 21));
+        expected.add(1);
+        assertEquals(expected, loadedSessionIds());
+        assertEquals(List.of(1, 2, 1, 2), repository.sessionPages);
+        assertEquals(SUCCESS, state().sessions().status());
+    }
+
+    @Test
+    public void repeatedOverlapNeverStartsAnAutomaticReload() {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            viewModel.refreshSessions();
+            completeSessions(sessionPage(1, 21, 1, 20));
+            viewModel.loadNextSessions();
+            completeSessions(sessionPage(2, 21, 20, 20));
+            assertEquals(RELOAD_REQUIRED, state().sessions().status());
+            main.triggerActions();
+            io.triggerActions();
+            assertEquals((attempt + 1) * 2, repository.sessionPages.size());
+        }
+    }
+
+    @Test
+    public void changedMetadataAndShortPagesRequireReloadEvenWithUniqueIds() {
+        List<Resource<PagedResult<ChatSession>>> inconsistent = List.of(
+                sessionPage(2, 22, 21, 22),
+                sessionPage(2, 41, 21, 40),
+                page(2, 20, 21, 3, session(21)),
+                page(2, 20, 21, 2));
+        for (Resource<PagedResult<ChatSession>> result : inconsistent) {
+            viewModel.refreshSessions();
+            completeSessions(sessionPage(1, 21, 1, 20));
+            viewModel.loadNextSessions();
+            completeSessions(result);
+            assertEquals(RELOAD_REQUIRED, state().sessions().status());
+            assertEquals(sessionIds(1, 20), loadedSessionIds());
+        }
+    }
+
+    @Test
+    public void replacingTheSessionListIgnoresQueuedResponseFromOldNextPage() {
+        viewModel.refreshSessions();
+        completeSessions(sessionPage(1, 21, 1, 20));
+        viewModel.loadNextSessions();
+        last(repository.sessions).onSuccess(sessionPage(2, 21, 21, 21));
+        viewModel.refreshSessions();
+        completeSessions(sessionPage(1, 1, 99, 99));
+
+        assertEquals(List.of(99), loadedSessionIds());
+        assertEquals(List.of(1, 2, 1), repository.sessionPages);
+    }
+
+    @Test
+    public void recoveringSessionListPreservesTheSelectedSessionAndItsMessages() {
+        viewModel.refreshSessions();
+        completeSessions(sessionPage(1, 21, 1, 20));
+        viewModel.openSession(1);
+        SingleSubject<Resource<PagedResult<ChatMessage>>> first = last(repository.messages);
+        viewModel.loadNextSessions();
+        completeSessions(sessionPage(2, 21, 20, 20));
+        assertEquals(RELOAD_REQUIRED, state().sessions().status());
+        viewModel.openSession(2);
+        assertFalse(first.hasObservers());
+        first.onSuccess(page(1, 30, 1, 1, message(91, 1)));
+        last(repository.messages).onSuccess(page(1, 30, 1, 1, message(92, 2)));
+        main.triggerActions();
+
+        viewModel.refreshSessions();
+        completeSessions(sessionPage(1, 21, 2, 21));
+        assertEquals(Integer.valueOf(2), state().openSessionId());
+        assertEquals(List.of(92), visibleIds());
+        assertEquals(List.of(1, 2), repository.messageSessions);
+    }
+
+    @Test
+    public void accountSwitchCancelsOldSessionPageAndStartsWithOnlyNewAccountRows() {
+        viewModel.refreshSessions();
+        completeSessions(sessionPage(1, 21, 1, 20));
+        viewModel.loadNextSessions();
+        SingleSubject<Resource<PagedResult<ChatSession>>> oldNextPage = last(repository.sessions);
+
+        sessionManager.invalidateSession();
+        sessionManager.reset();
+        main.triggerActions();
+        assertFalse(oldNextPage.hasObservers());
+        assertTrue(loadedSessionIds().isEmpty());
+        viewModel.refreshSessions();
+        completeSessions(sessionPage(1, 1, 99, 99));
+        oldNextPage.onSuccess(sessionPage(2, 21, 21, 21));
+        main.triggerActions();
+        assertEquals(List.of(99), loadedSessionIds());
+    }
+
+    @Test
     public void retryRefreshAfterCreateRequestsPageOneEvenWhenMorePagesWereLoaded() {
         viewModel.loadNextSessions();
-        last(repository.sessions).onSuccess(page(1, 20, 41, 3, session(9)));
+        last(repository.sessions).onSuccess(sessionPage(1, 41, 1, 20));
         main.triggerActions();
         viewModel.loadNextSessions();
-        last(repository.sessions).onSuccess(page(2, 20, 41, 3, session(3)));
+        last(repository.sessions).onSuccess(sessionPage(2, 41, 21, 40));
         main.triggerActions();
 
         viewModel.createSession(null);
@@ -149,7 +265,7 @@ public class ChatViewModelTest {
         assertEquals(ERROR, state().sessions().status());
 
         viewModel.retrySessions();
-        last(repository.sessions).onSuccess(page(1, 20, 42, 3, session(12)));
+        last(repository.sessions).onSuccess(sessionPage(1, 42, 12, 31));
         main.triggerActions();
         assertEquals(Arrays.asList(1, 2, 1, 1), repository.sessionPages);
         assertEquals(12, state().sessions().items().get(0).getId());
@@ -229,26 +345,107 @@ public class ChatViewModelTest {
     @Test
     public void sentMessageIsShownOnceAsServerPagesArriveAndRepeatedTapDoesNotPost() {
         viewModel.openSession(4);
-        last(repository.messages).onSuccess(page(1, 30, 31, 2, message(9, 4)));
+        last(repository.messages).onSuccess(page(1, 30, 31, 2, messageRange(1, 30)));
+        main.triggerActions();
+        assertTrue(state().visibleMessages().isEmpty());
+        last(repository.messages).onSuccess(page(2, 30, 31, 2, message(31, 4)));
         main.triggerActions();
         viewModel.sendMessage("Test");
         viewModel.sendMessage("Test");
         assertTrue(state().sendInFlight());
-        ChatMessage sent = message(7, 4);
+        ChatMessage sent = message(32, 4);
         last(repository.sends).onSuccess(Resource.success(sent));
         main.triggerActions();
         assertSame(sent, state().sendAction().getData());
-        assertEquals(Arrays.asList(9, 7), visibleIds());
+        assertEquals(Arrays.asList(31, 32), visibleIds());
         assertEquals(1, repository.sends.size());
+        assertEquals(List.of(sessionManager.getSessionGeneration()), repository.sendGenerations);
 
-        viewModel.loadNextMessages();
-        last(repository.messages).onSuccess(page(2, 30, 31, 2, message(2, 4), message(7, 4)));
-        main.triggerActions();
+        viewModel.loadOlderMessages();
         assertEquals(Arrays.asList(1, 2), repository.messagePages);
-        assertEquals(Arrays.asList(9, 2, 7), visibleIds());
+        assertEquals(32, visibleIds().size());
+        assertEquals(1, state().messages().page());
+        assertFalse(state().canLoadOlderMessages());
+        viewModel.refreshMessages();
+        last(repository.messages).onSuccess(page(1, 30, 32, 2, messageRange(1, 30)));
+        main.triggerActions();
+        last(repository.messages).onSuccess(page(2, 30, 32, 2, message(31, 4), sent));
+        main.triggerActions();
+        assertEquals(Arrays.asList(1, 2, 1, 2), repository.messagePages);
+        assertEquals(Arrays.asList(31, 32), visibleIds());
         assertEquals(2, state().messages().page());
-        assertEquals(31, state().messages().totalItems());
+        assertEquals(32, state().messages().totalItems());
         assertFalse(state().sendInFlight());
+    }
+
+    @Test
+    public void newestPageLoadsBeforeOlderPagesAndRetryDoesNotRepeatSuccessfulRequests() {
+        viewModel.openSession(4);
+        last(repository.messages).onSuccess(page(1, 30, 65, 3, messageRange(1, 30)));
+        main.triggerActions();
+        last(repository.messages).onSuccess(page(3, 30, 65, 3, messageRange(61, 65)));
+        main.triggerActions();
+        assertEquals(List.of(61, 62, 63, 64, 65), visibleIds());
+
+        viewModel.loadOlderMessages();
+        viewModel.loadOlderMessages();
+        last(repository.messages).onSuccess(Resource.error("Older page failed"));
+        main.triggerActions();
+        assertEquals(List.of(61, 62, 63, 64, 65), visibleIds());
+        viewModel.loadOlderMessages();
+        assertEquals(List.of(1, 3, 2), repository.messagePages);
+        viewModel.retryMessages();
+        last(repository.messages).onSuccess(page(2, 30, 65, 3, messageRange(31, 60)));
+        main.triggerActions();
+        assertEquals(Integer.valueOf(31), visibleIds().get(0));
+        viewModel.loadOlderMessages();
+        viewModel.loadOlderMessages();
+        assertEquals(List.of(1, 3, 2, 2), repository.messagePages);
+        assertEquals(65, visibleIds().size());
+    }
+
+    @Test
+    public void overlappingOlderHistoryStopsAndKeepsTheNewestRows() {
+        viewModel.openSession(4);
+        last(repository.messages).onSuccess(page(1, 30, 65, 3, messageRange(1, 30)));
+        main.triggerActions();
+        last(repository.messages).onSuccess(page(3, 30, 65, 3, messageRange(61, 65)));
+        main.triggerActions();
+        viewModel.loadOlderMessages();
+        last(repository.messages).onSuccess(page(2, 30, 65, 3, messageRange(32, 61)));
+        main.triggerActions();
+        assertEquals(ChatPageState.Status.RELOAD_REQUIRED, state().messages().status());
+        assertEquals(List.of(61, 62, 63, 64, 65), visibleIds());
+        viewModel.loadOlderMessages();
+        assertEquals(List.of(1, 3, 2), repository.messagePages);
+    }
+
+    @Test
+    public void switchingFromAnOlderPageRequestCancelsItAndKeepsDraftsOnlyWithinTheAccount() {
+        viewModel.openSession(4);
+        viewModel.updateDraft(4, "Synthetic draft");
+        viewModel.setHistoryQuery("Synthetic title");
+        last(repository.messages).onSuccess(page(1, 30, 65, 3, messageRange(1, 30)));
+        main.triggerActions();
+        last(repository.messages).onSuccess(page(3, 30, 65, 3, messageRange(61, 65)));
+        main.triggerActions();
+        viewModel.loadOlderMessages();
+        SingleSubject<Resource<PagedResult<ChatMessage>>> oldPage = last(repository.messages);
+        viewModel.openSession(8);
+        assertFalse(oldPage.hasObservers());
+        oldPage.onSuccess(page(2, 30, 65, 3, messageRange(31, 60)));
+        last(repository.messages).onSuccess(page(1, 30, 1, 1, message(99, 8)));
+        main.triggerActions();
+        assertEquals(List.of(99), visibleIds());
+        assertEquals("Synthetic draft", viewModel.draftFor(4));
+        assertEquals("", viewModel.draftFor(8));
+
+        sessionManager.invalidateSession();
+        sessionManager.reset();
+        main.triggerActions();
+        assertEquals("", viewModel.draftFor(4));
+        assertEquals("", viewModel.getHistoryQuery());
+        assertTrue(visibleIds().isEmpty());
     }
 
     @Test
@@ -329,6 +526,97 @@ public class ChatViewModelTest {
     }
 
     @Test
+    public void unconfirmedDraftRemainsLockedAfterMatchingEmptyAndFailedHistory() {
+        openWithUnconfirmedSend();
+
+        viewModel.reconcileUnconfirmedSend();
+        viewModel.reconcileUnconfirmedSend();
+        last(repository.messages).onSuccess(page(1, 30, 1, 1, message(10, 4)));
+        main.triggerActions();
+        assertEquals(List.of(10), visibleIds());
+        assertLockedDraft();
+
+        viewModel.reconcileUnconfirmedSend();
+        last(repository.messages).onSuccess(page(1, 30, 0, 0));
+        main.triggerActions();
+        assertTrue(state().visibleMessages().isEmpty());
+        assertLockedDraft();
+
+        viewModel.reconcileUnconfirmedSend();
+        last(repository.messages).onSuccess(Resource.error("History failed"));
+        main.triggerActions();
+        assertEquals(ERROR, state().messages().status());
+        assertLockedDraft();
+        assertEquals(List.of(1, 1, 1, 1), repository.messagePages);
+
+        viewModel.discardUnconfirmedDraft();
+        assertNull(state().unconfirmedDraft());
+        assertEquals(Resource.Status.IDLE, state().sendAction().getStatus());
+        assertEquals(1, repository.sends.size());
+    }
+
+    @Test
+    public void switchingSessionCancelsReconciliationAndRetainsDraftOnlyForItsSession() {
+        viewModel.openSession(4);
+        last(repository.messages).onSuccess(page(1, 30, 0, 0));
+        main.triggerActions();
+        viewModel.sendMessage("Example");
+        SingleSubject<Resource<ChatMessage>> send = last(repository.sends);
+        viewModel.openSession(8);
+        send.onSuccess(Resource.unconfirmed());
+        main.triggerActions();
+        assertNull(state().unconfirmedDraft());
+
+        viewModel.openSession(4);
+        last(repository.messages).onSuccess(page(1, 30, 0, 0));
+        main.triggerActions();
+        assertLockedDraft();
+        viewModel.reconcileUnconfirmedSend();
+        SingleSubject<Resource<PagedResult<ChatMessage>>> reconciliation = last(repository.messages);
+        viewModel.openSession(8);
+        assertFalse(reconciliation.hasObservers());
+        reconciliation.onSuccess(page(1, 30, 1, 1, message(10, 4)));
+        main.triggerActions();
+        assertTrue(state().visibleMessages().isEmpty());
+        assertNull(state().unconfirmedDraft());
+    }
+
+    @Test
+    public void replacingAccountCancelsReconciliationAndClearsUnconfirmedDraftEvenForSameSessionId() {
+        openWithUnconfirmedSend();
+        viewModel.reconcileUnconfirmedSend();
+        SingleSubject<Resource<PagedResult<ChatMessage>>> reconciliation = last(repository.messages);
+
+        sessionManager.invalidateSession();
+        sessionManager.reset();
+        main.triggerActions();
+        assertFalse(reconciliation.hasObservers());
+        reconciliation.onSuccess(page(1, 30, 1, 1, message(10, 4)));
+        viewModel.openSession(4);
+        assertNull(state().unconfirmedDraft());
+        assertTrue(state().visibleMessages().isEmpty());
+        assertEquals(Resource.Status.IDLE, state().sendAction().getStatus());
+    }
+
+    private void openWithUnconfirmedSend() {
+        viewModel.openSession(4);
+        last(repository.messages).onSuccess(page(1, 30, 0, 0));
+        main.triggerActions();
+        viewModel.sendMessage("Example");
+        last(repository.sends).onSuccess(Resource.unconfirmed());
+        main.triggerActions();
+    }
+
+    private void assertLockedDraft() {
+        assertTrue("Unconfirmed draft was lost", "Example".equals(state().unconfirmedDraft()));
+        assertFalse(state().sendInFlight());
+        viewModel.sendMessage("Example");
+        viewModel.sendMessage("Example");
+        io.triggerActions();
+        assertEquals(1, repository.sends.size());
+    }
+
+    @Test
     public void replacementAloneResetsStateAndLogoutRejectsOperations() {
         viewModel.openSession(4);
         last(repository.messages).onSuccess(page(1, 30, 1, 1, message(6, 4)));
@@ -382,6 +670,25 @@ public class ChatViewModelTest {
         return state().visibleMessages().stream().map(ChatMessage::getId).toList();
     }
 
+    private List<Integer> loadedSessionIds() {
+        return state().sessions().items().stream().map(ChatSession::getId).toList();
+    }
+
+    private void completeSessions(Resource<PagedResult<ChatSession>> response) {
+        last(repository.sessions).onSuccess(response);
+        main.triggerActions();
+    }
+
+    private static List<Integer> sessionIds(int first, int last) {
+        return IntStream.rangeClosed(first, last).boxed().toList();
+    }
+
+    private static Resource<PagedResult<ChatSession>> sessionPage(int page, int total, int first, int last) {
+        ChatSession[] items = IntStream.rangeClosed(first, last).mapToObj(ChatViewModelTest::session)
+                .toArray(ChatSession[]::new);
+        return page(page, 20, total, (total + 19) / 20, items);
+    }
+
     private <T> T last(List<T> list) {
         io.triggerActions();
         return list.get(list.size() - 1);
@@ -401,6 +708,11 @@ public class ChatViewModelTest {
         return new ChatMessage(id, sessionId, ChatMessage.ROLE_USER, "Example", null);
     }
 
+    private static ChatMessage[] messageRange(int first, int last) {
+        return IntStream.rangeClosed(first, last).mapToObj(id -> message(id, 4))
+                .toArray(ChatMessage[]::new);
+    }
+
     private static final class FakeRepository implements ChatRepository {
         private final List<Integer> sessionPages = new ArrayList<>();
         private final List<Integer> messagePages = new ArrayList<>();
@@ -409,6 +721,7 @@ public class ChatViewModelTest {
         private final List<SingleSubject<Resource<PagedResult<ChatMessage>>>> messages = new ArrayList<>();
         private final List<SingleSubject<Resource<ChatSession>>> creates = new ArrayList<>();
         private final List<SingleSubject<Resource<ChatMessage>>> sends = new ArrayList<>();
+        private final List<Long> sendGenerations = new ArrayList<>();
 
         @Override
         public Single<Resource<PagedResult<ChatSession>>> getSessions(int page, int pageSize) {
@@ -429,7 +742,8 @@ public class ChatViewModelTest {
         }
 
         @Override
-        public Single<Resource<ChatMessage>> sendMessage(int sessionId, String content) {
+        public Single<Resource<ChatMessage>> sendMessage(int sessionId, String content, long generation) {
+            sendGenerations.add(generation);
             return enqueue(sends);
         }
 

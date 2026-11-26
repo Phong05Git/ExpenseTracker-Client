@@ -1,3 +1,11 @@
 <resources>
     <string name="app_name">ExpenseTracker</string>
+    <string name="nav_overview">Tổng quan</string>
+    <string name="nav_transactions">Giao dịch</string>
+    <string name="nav_budgets">Ngân sách</string>
+    <string name="nav_categories">Danh mục</string>
+    <string name="nav_chat">Chat</string>
+    <string name="add_transaction">Thêm giao dịch</string>
+    <string name="main_notifications">Thông báo</string>
+    <string name="main_account">Tài khoản</string>
 </resources>

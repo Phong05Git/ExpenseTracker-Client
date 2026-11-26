@@ -2,19 +2,17 @@
 package com.example.expensetracker;
 
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.MotionEvent;
-import android.view.MenuItem;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.PopupMenu;
-import android.widget.TextView;
+import android.view.View;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.fragment.app.FragmentTransaction;
@@ -32,7 +30,7 @@ import com.example.expensetracker.presentation.ui.fragment.transaction.Transacti
 import com.example.expensetracker.presentation.viewmodel.TransactionViewModel;
 import com.example.expensetracker.security.IdleTimeoutManager;
 import com.example.expensetracker.security.ScreenSecurityHelper;
-import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
 
 import javax.inject.Inject;
 
@@ -43,40 +41,31 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 @AndroidEntryPoint
 public class MainActivity extends AppCompatActivity {
 
-    private static final String TAG_OVERVIEW = "overview";
-    private static final String TAG_TRANSACTIONS = "transactions";
-    private static final String TAG_CATEGORIES = "categories";
-    private static final String TAG_BUDGETS = "budgets";
-    private static final String TAG_CHATBOT = "chatbot";
+    private static final String TRANSACTION_SHEET_TAG = "AddEditTransactionBottomSheet";
 
-    private static final int MENU_TRANSACTIONS = 1;
-    private static final int MENU_CATEGORIES = 2;
-    private static final int MENU_BUDGETS = 3;
+    private enum Destination {
+        OVERVIEW(R.id.navOverview, "overview", OverviewFragment.class),
+        TRANSACTIONS(R.id.navTransactions, "transactions", TransactionsFragment.class),
+        BUDGETS(R.id.navBudgets, "budgets", BudgetsFragment.class),
+        CATEGORIES(R.id.navCategories, "categories", CategoriesFragment.class),
+        CHAT(R.id.navChatbot, "chatbot", ChatbotFragment.class);
 
-    private LinearLayout navOverview;
-    private LinearLayout navFinance;
-    private LinearLayout navGroups;
-    private LinearLayout navChatbot;
+        final int menuId;
+        final String tag;
+        final Class<? extends Fragment> fragmentClass;
 
-    private ImageView iconOverview;
-    private ImageView iconFinance;
-    private ImageView iconGroups;
-    private ImageView iconChatbot;
-    private ImageView iconAccount;
-    private ImageView iconNotification;
+        Destination(int menuId, String tag, Class<? extends Fragment> fragmentClass) {
+            this.menuId = menuId;
+            this.tag = tag;
+            this.fragmentClass = fragmentClass;
+        }
+    }
 
-    private TextView labelOverview;
-    private TextView labelFinance;
-    private TextView labelGroups;
-    private TextView labelChatbot;
-
-    private FloatingActionButton fabAdd;
-
-    private int selectedColor;
-    private int inactiveColor;
-
+    private BottomNavigationView bottomNavigation;
+    private View fabArea;
+    private View fabAdd;
+    private boolean imeVisible;
     private TransactionViewModel transactionViewModel;
-    private String selectedNavigationTag;
 
     @Inject
     SessionManager sessionManager;
@@ -101,32 +90,23 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_main);
 
-        selectedColor = ContextCompat.getColor(
-                this,
-                R.color.primary_green
-        );
+        bottomNavigation = findViewById(R.id.bottom_bar);
+        fabArea = findViewById(R.id.transaction_action_area);
+        fabAdd = findViewById(R.id.fabAdd);
+        transactionViewModel = new ViewModelProvider(this).get(TransactionViewModel.class);
 
-        inactiveColor = ContextCompat.getColor(
-                this,
-                R.color.light_text_secondary
-        );
-
-        initializeViews();
         setupListeners();
+        setupWindowInsets();
         observeSessionExpired();
 
-        transactionViewModel = new ViewModelProvider(this)
-                .get(TransactionViewModel.class);
-
-        if (savedInstanceState == null) {
-            showFragment(
-                    new OverviewFragment(),
-                    TAG_OVERVIEW
-            );
+        Destination restored = getCurrentDestination();
+        if (restored == null) {
+            showDestination(Destination.OVERVIEW);
         } else {
-            updateSelectedNavigation();
+            updateNavigation(restored);
         }
     }
 
@@ -158,125 +138,34 @@ public class MainActivity extends AppCompatActivity {
         return super.dispatchTouchEvent(event);
     }
 
-    private void initializeViews() {
-        navOverview = findViewById(R.id.navOverview);
-        navFinance = findViewById(R.id.navFinance);
-        navGroups = findViewById(R.id.navGroups);
-        navChatbot = findViewById(R.id.navChatbot);
-
-        iconOverview = findViewById(R.id.iconOverview);
-        iconFinance = findViewById(R.id.iconFinance);
-        iconGroups = findViewById(R.id.iconGroups);
-        iconChatbot = findViewById(R.id.iconChatbot);
-        iconAccount = findViewById(R.id.iconAccount);
-        iconNotification = findViewById(R.id.iconNotification);
-
-        labelOverview = findViewById(R.id.labelOverview);
-        labelFinance = findViewById(R.id.labelFinance);
-        labelGroups = findViewById(R.id.labelGroups);
-        labelChatbot = findViewById(R.id.labelChatbot);
-
-        fabAdd = findViewById(R.id.fabAdd);
-    }
-
     private void setupListeners() {
-        navOverview.setOnClickListener(v ->
-                showFragment(
-                        new OverviewFragment(),
-                        TAG_OVERVIEW
-                )
-        );
-
-        navFinance.setOnClickListener(v ->
-                showFinanceMenu()
-        );
-
-        navGroups.setOnClickListener(v ->
-                showNotImplementedMessage("Quản lý nhóm")
-        );
-
-        navChatbot.setOnClickListener(v ->
-                showFragment(
-                        new ChatbotFragment(),
-                        TAG_CHATBOT
-                )
-        );
-
-        iconNotification.setOnClickListener(v ->
-                showNotImplementedMessage("Thông báo")
-        );
-
-        iconAccount.setOnClickListener(v ->
-                openProfile()
-        );
-
-        fabAdd.setOnClickListener(v ->
-                openAddTransaction()
-        );
+        bottomNavigation.setOnItemSelectedListener(item -> {
+            for (Destination destination : Destination.values()) {
+                if (destination.menuId == item.getItemId()) {
+                    return showDestination(destination);
+                }
+            }
+            return false;
+        });
+        findViewById(R.id.iconNotification).setOnClickListener(v ->
+                showNotImplementedMessage(getString(R.string.main_notifications)));
+        findViewById(R.id.iconAccount).setOnClickListener(v -> openProfile());
+        fabAdd.setOnClickListener(v -> openAddTransaction());
     }
 
-    private void showFinanceMenu() {
-        PopupMenu popupMenu = new PopupMenu(
-                this,
-                navFinance
-        );
-
-        popupMenu.getMenu().add(
-                0,
-                MENU_TRANSACTIONS,
-                0,
-                "Giao dịch"
-        );
-
-        popupMenu.getMenu().add(
-                0,
-                MENU_CATEGORIES,
-                1,
-                "Danh mục"
-        );
-
-        popupMenu.getMenu().add(
-                0,
-                MENU_BUDGETS,
-                2,
-                "Ngân sách"
-        );
-
-        popupMenu.setOnMenuItemClickListener(
-                this::onFinanceMenuItemSelected
-        );
-
-        popupMenu.show();
-    }
-
-    private boolean onFinanceMenuItemSelected(MenuItem item) {
-        int itemId = item.getItemId();
-
-        if (itemId == MENU_TRANSACTIONS) {
-            showFragment(
-                    new TransactionsFragment(),
-                    TAG_TRANSACTIONS
-            );
-            return true;
-        }
-
-        if (itemId == MENU_CATEGORIES) {
-            showFragment(
-                    new CategoriesFragment(),
-                    TAG_CATEGORIES
-            );
-            return true;
-        }
-
-        if (itemId == MENU_BUDGETS) {
-            showFragment(
-                    new BudgetsFragment(),
-                    TAG_BUDGETS
-            );
-            return true;
-        }
-
-        return false;
+    private void setupWindowInsets() {
+        View root = findViewById(R.id.main_root);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            Insets safeArea = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime());
+            view.setPadding(safeArea.left, safeArea.top, safeArea.right,
+                    Math.max(safeArea.bottom, ime.bottom));
+            updateFab(getCurrentDestination());
+            return WindowInsetsCompat.CONSUMED;
+        });
+        ViewCompat.requestApplyInsets(root);
     }
 
     private void observeSessionExpired() {
@@ -284,6 +173,7 @@ public class MainActivity extends AppCompatActivity {
                 sessionManager
                         .observeSessionExpired()
                         .observeOn(AndroidSchedulers.mainThread())
+                        .filter(ignored -> sessionManager.isSessionExpired())
                         .subscribe(
                                 value -> openLoginActivity()
                         )
@@ -307,163 +197,62 @@ public class MainActivity extends AppCompatActivity {
         finish();
     }
 
-    private void showFragment(Fragment fragment, String tag) {
+    private boolean showDestination(Destination destination) {
         if (!sessionManager.isSessionActive()) {
             openLoginActivity();
-            return;
+            return false;
         }
 
-        FragmentManager fragmentManager =
-                getSupportFragmentManager();
-
-        if (fragmentManager.isStateSaved()) {
-            return;
+        FragmentManager manager = getSupportFragmentManager();
+        if (manager.isStateSaved()) {
+            return false;
         }
 
-        String currentTag = selectedNavigationTag;
-
-        if (currentTag == null) {
-            currentTag = getVisibleNavigationTag(fragmentManager);
+        Destination current = getCurrentDestination();
+        if (current == destination) {
+            return true;
         }
 
-        if (tag.equals(currentTag)) {
-            updateNavigation(tag);
-            return;
+        FragmentTransaction transaction = manager.beginTransaction().setReorderingAllowed(true);
+        if (current != null) {
+            transaction.hide(manager.findFragmentByTag(current.tag));
         }
 
-        Fragment currentFragment = currentTag == null
-                ? null
-                : fragmentManager.findFragmentByTag(currentTag);
-
-        Fragment targetFragment =
-                fragmentManager.findFragmentByTag(tag);
-
-        if (targetFragment == null) {
-            targetFragment = fragment;
-        }
-
-        FragmentTransaction transaction = fragmentManager
-                .beginTransaction()
-                .setReorderingAllowed(true);
-
-        if (currentFragment != null) {
-            transaction.hide(currentFragment);
-        }
-
-        if (targetFragment.isAdded()) {
-            transaction.show(targetFragment);
+        Fragment target = manager.findFragmentByTag(destination.tag);
+        if (target == null) {
+            target = manager.getFragmentFactory().instantiate(
+                    getClassLoader(), destination.fragmentClass.getName());
+            transaction.add(R.id.nav_host_fragment, target, destination.tag);
         } else {
-            transaction.add(
-                    R.id.nav_host_fragment,
-                    targetFragment,
-                    tag
-            );
+            transaction.show(target);
         }
 
         transaction.commitNow();
-
-        selectedNavigationTag = tag;
-        updateNavigation(tag);
+        updateNavigation(destination);
+        return true;
     }
 
-    private String getVisibleNavigationTag(
-            FragmentManager fragmentManager
-    ) {
-        if (isFragmentVisible(fragmentManager, TAG_OVERVIEW)) {
-            return TAG_OVERVIEW;
+    private Destination getCurrentDestination() {
+        FragmentManager manager = getSupportFragmentManager();
+        for (Destination destination : Destination.values()) {
+            Fragment fragment = manager.findFragmentByTag(destination.tag);
+            if (fragment != null && fragment.isAdded() && !fragment.isHidden()) {
+                return destination;
+            }
         }
-
-        if (isFragmentVisible(fragmentManager, TAG_TRANSACTIONS)) {
-            return TAG_TRANSACTIONS;
-        }
-
-        if (isFragmentVisible(fragmentManager, TAG_CATEGORIES)) {
-            return TAG_CATEGORIES;
-        }
-
-        if (isFragmentVisible(fragmentManager, TAG_BUDGETS)) {
-            return TAG_BUDGETS;
-        }
-
-        if (isFragmentVisible(fragmentManager, TAG_CHATBOT)) {
-            return TAG_CHATBOT;
-        }
-
         return null;
     }
 
-    private boolean isFragmentVisible(
-            FragmentManager fragmentManager,
-            String tag
-    ) {
-        Fragment fragment = fragmentManager.findFragmentByTag(tag);
-
-        return fragment != null && fragment.isVisible();
+    private void updateNavigation(Destination destination) {
+        bottomNavigation.getMenu().findItem(destination.menuId).setChecked(true);
+        updateFab(destination);
     }
 
-    private void updateNavigation(String tag) {
-        boolean overviewSelected = TAG_OVERVIEW.equals(tag);
-
-        boolean financeSelected =
-                TAG_TRANSACTIONS.equals(tag)
-                        || TAG_CATEGORIES.equals(tag)
-                        || TAG_BUDGETS.equals(tag);
-
-        updateNavigationItem(
-                iconOverview,
-                labelOverview,
-                overviewSelected
-        );
-
-        updateNavigationItem(
-                iconFinance,
-                labelFinance,
-                financeSelected
-        );
-
-        updateNavigationItem(
-                iconGroups,
-                labelGroups,
-                false
-        );
-
-        updateNavigationItem(
-                iconChatbot,
-                labelChatbot,
-                TAG_CHATBOT.equals(tag)
-        );
-    }
-
-    private void updateNavigationItem(
-            ImageView icon,
-            TextView label,
-            boolean selected
-    ) {
-        int color = selected
-                ? selectedColor
-                : inactiveColor;
-
-        icon.setColorFilter(color);
-        label.setTextColor(color);
-
-        label.setTypeface(
-                selected
-                        ? Typeface.DEFAULT_BOLD
-                        : Typeface.DEFAULT
-        );
-    }
-
-    private void updateSelectedNavigation() {
-        selectedNavigationTag = getVisibleNavigationTag(
-                getSupportFragmentManager()
-        );
-
-        if (selectedNavigationTag == null) {
-            updateNavigation(TAG_OVERVIEW);
-            return;
-        }
-
-        updateNavigation(selectedNavigationTag);
+    private void updateFab(@Nullable Destination destination) {
+        int visibility = destination == null || destination == Destination.CHAT || imeVisible
+                ? View.GONE : View.VISIBLE;
+        fabAdd.setVisibility(visibility);
+        fabArea.setVisibility(visibility);
     }
 
     private void showNotImplementedMessage(String featureName) {
@@ -494,17 +283,15 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
+        FragmentManager manager = getSupportFragmentManager();
+        if (fabArea.getVisibility() != View.VISIBLE || manager.isStateSaved()
+                || manager.findFragmentByTag(TRANSACTION_SHEET_TAG) != null) {
+            return;
+        }
+
         transactionViewModel.resetTransactionAction();
-
-        AddEditTransactionBottomSheet sheet =
-                AddEditTransactionBottomSheet.newCreateInstance(
-                        transactionViewModel
-                );
-
-        sheet.show(
-                getSupportFragmentManager(),
-                "AddEditTransactionBottomSheet"
-        );
+        AddEditTransactionBottomSheet.newCreateInstance()
+                .showNow(manager, TRANSACTION_SHEET_TAG);
     }
 
     @Override

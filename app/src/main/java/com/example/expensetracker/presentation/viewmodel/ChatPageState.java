@@ -22,7 +22,7 @@ public record ChatPageState<T>(
         @Nullable String error) {
 
     public enum Status {
-        IDLE, LOADING, EMPTY, SUCCESS, ERROR
+        IDLE, LOADING, EMPTY, SUCCESS, ERROR, RELOAD_REQUIRED
     }
 
     public ChatPageState {
@@ -34,7 +34,7 @@ public record ChatPageState<T>(
     }
 
     public boolean hasMore() {
-        return page < totalPages;
+        return status != Status.RELOAD_REQUIRED && page < totalPages;
     }
 
     ChatPageState<T> loading() {
@@ -45,8 +45,20 @@ public record ChatPageState<T>(
         return new ChatPageState<>(Status.ERROR, items, page, pageSize, totalItems, totalPages, message);
     }
 
+    ChatPageState<T> reloadRequired() {
+        return new ChatPageState<>(Status.RELOAD_REQUIRED, items, page, pageSize, totalItems, totalPages, null);
+    }
+
     ChatPageState<T> loaded(PagedResult<T> result, boolean replace, ToIntFunction<T> id) {
         List<T> merged = merge(replace ? Collections.emptyList() : items, result.getItems(), id);
+        return withPage(result, merged);
+    }
+
+    ChatPageState<T> prepended(PagedResult<T> result, ToIntFunction<T> id) {
+        return withPage(result, merge(result.getItems(), items, id));
+    }
+
+    private ChatPageState<T> withPage(PagedResult<T> result, List<T> merged) {
         return new ChatPageState<>(merged.isEmpty() ? Status.EMPTY : Status.SUCCESS, merged,
                 result.getPage(), result.getPageSize(), result.getTotalItems(),
                 result.getTotalPages(), null);

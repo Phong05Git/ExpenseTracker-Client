@@ -10,6 +10,7 @@ import com.example.expensetracker.data.session.SessionManager;
 import com.example.expensetracker.domain.common.Resource;
 import com.example.expensetracker.domain.model.ChatMessage;
 import com.example.expensetracker.domain.model.ChatSession;
+import com.example.expensetracker.domain.model.PagedResult;
 import com.example.expensetracker.domain.usecase.chat.CreateChatSessionUseCase;
 import com.example.expensetracker.domain.usecase.chat.GetChatMessagesUseCase;
 import com.example.expensetracker.domain.usecase.chat.GetChatSessionsUseCase;
@@ -18,7 +19,11 @@ import com.example.expensetracker.domain.usecase.chat.SendChatMessageUseCase;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -42,6 +47,10 @@ public class ChatViewModel extends ViewModel {
         SESSION_PAGE, MESSAGE_PAGE, CREATE, SEND
     }
 
+    private enum HistoryLoad {
+        FIRST, NEWEST, OLDER
+    }
+
     public record State(
             boolean sessionActive,
             ChatPageState<ChatSession> sessions,
@@ -50,10 +59,15 @@ public class ChatViewModel extends ViewModel {
             List<ChatMessage> visibleMessages,
             Resource<ChatSession> createAction,
             Resource<ChatMessage> sendAction,
+            @Nullable String unconfirmedDraft,
             boolean sendInFlight) {
 
         public State {
             visibleMessages = Collections.unmodifiableList(new ArrayList<>(visibleMessages));
+        }
+
+        public boolean canLoadOlderMessages() {
+            return messages.status() == ChatPageState.Status.SUCCESS && messages.page() > 1;
         }
     }
 
@@ -75,9 +89,14 @@ public class ChatViewModel extends ViewModel {
     private Integer openSessionId;
     private int requestedSessionPage;
     private int requestedMessagePage;
+    private HistoryLoad requestedHistoryLoad;
+    private PagedResult<ChatMessage> firstMessagePage;
     private ChatPageState<ChatSession> sessions = ChatPageState.idle();
     private ChatPageState<ChatMessage> messages = ChatPageState.idle();
     private final List<ChatMessage> sentMessages = new ArrayList<>();
+    private final Map<Integer, String> drafts = new HashMap<>();
+    private final Map<Integer, String> unconfirmedDrafts = new HashMap<>();
+    private String historyQuery = "";
     private Resource<ChatSession> createAction = Resource.idle();
     private Resource<ChatMessage> sendAction = Resource.idle();
 
@@ -120,6 +139,8 @@ public class ChatViewModel extends ViewModel {
 
     public void loadNextSessions() {
         if (synchronizeSession() && !pending.containsKey(Operation.SESSION_PAGE)
+                && sessions.status() != ChatPageState.Status.RELOAD_REQUIRED
+                && sessions.status() != ChatPageState.Status.ERROR
                 && (sessions.page() == 0 || sessions.hasMore())) {
             loadSessions(sessions.page() + 1);
         }
@@ -163,43 +184,73 @@ public class ChatViewModel extends ViewModel {
         selection++;
         openSessionId = sessionId;
         messages = ChatPageState.idle();
+        firstMessagePage = null;
         sentMessages.clear();
         sendAction = Resource.idle();
-        loadMessages(sessionId, 1);
+        loadMessages(sessionId, 1, HistoryLoad.FIRST);
     }
 
     public void refreshMessages() {
         if (synchronizeSession() && openSessionId != null) {
             cancel(Operation.MESSAGE_PAGE);
-            loadMessages(openSessionId, 1);
+            loadMessages(openSessionId, 1, HistoryLoad.FIRST);
         }
     }
 
-    public void loadNextMessages() {
+    public void loadOlderMessages() {
         if (synchronizeSession() && openSessionId != null && !pending.containsKey(Operation.MESSAGE_PAGE)
-                && (messages.page() == 0 || messages.hasMore())) {
-            loadMessages(openSessionId, messages.page() + 1);
+                && messages.status() == ChatPageState.Status.SUCCESS && messages.page() > 1) {
+            int page = messages.page() - 1;
+            if (page == 1) {
+                acceptMessagePage(openSessionId, page, HistoryLoad.OLDER, firstMessagePage);
+            } else {
+                loadMessages(openSessionId, page, HistoryLoad.OLDER);
+            }
         }
     }
 
     public void retryMessages() {
         if (synchronizeSession() && openSessionId != null
                 && messages.status() == ChatPageState.Status.ERROR) {
-            loadMessages(openSessionId, requestedMessagePage);
+            loadMessages(openSessionId, requestedMessagePage, requestedHistoryLoad);
+        }
+    }
+
+    public void reconcileUnconfirmedSend() {
+        if (synchronizeSession() && unconfirmedDrafts.containsKey(openSessionId)
+                && !pending.containsKey(Operation.MESSAGE_PAGE)) {
+            // A history read can inform the user but cannot correlate a row with this POST.
+            loadMessages(openSessionId, 1, HistoryLoad.FIRST);
+        }
+    }
+
+    public void discardUnconfirmedDraft() {
+        if (synchronizeSession() && unconfirmedDrafts.remove(openSessionId) != null) {
+            drafts.remove(openSessionId);
+            sendAction = Resource.idle();
+            publish();
         }
     }
 
     public void sendMessage(String content) {
-        if (!synchronizeSession() || openSessionId == null || pending.containsKey(Operation.SEND)) {
+        if (!synchronizeSession() || openSessionId == null || pending.containsKey(Operation.SEND)
+                || unconfirmedDrafts.containsKey(openSessionId)) {
             return;
         }
         int sessionId = openSessionId;
         long requestSelection = selection;
+        long requestGeneration = generation;
         sendAction = Resource.loading();
-        request(Operation.SEND, () -> sendMessage.execute(sessionId, content),
+        request(Operation.SEND, () -> sendMessage.execute(sessionId, content, requestGeneration),
                 "Lỗi gửi tin nhắn.", result -> {
+                    if (result.getStatus() == Resource.Status.UNCONFIRMED) {
+                        unconfirmedDrafts.put(sessionId, content);
+                    }
+                    if (result.getStatus() == Resource.Status.SUCCESS) {
+                        drafts.remove(sessionId, content);
+                    }
                     // An in-flight write remains guarded across selections, but only its
-                    // original selection can consume the result.
+                    // original selection can consume a confirmation or a definitive error.
                     if (selection == requestSelection) {
                         sendAction = result;
                         if (result.getStatus() == Resource.Status.SUCCESS
@@ -212,31 +263,142 @@ public class ChatViewModel extends ViewModel {
                 });
     }
 
+    public String draftFor(int sessionId) {
+        return synchronizeSession() ? drafts.getOrDefault(sessionId, "") : "";
+    }
+
+    public void updateDraft(int sessionId, String value) {
+        if (synchronizeSession() && Integer.valueOf(sessionId).equals(openSessionId)
+                && !unconfirmedDrafts.containsKey(sessionId)) {
+            if (value.isEmpty()) {
+                drafts.remove(sessionId);
+            } else {
+                drafts.put(sessionId, value);
+            }
+        }
+    }
+
+    public String getHistoryQuery() {
+        return synchronizeSession() ? historyQuery : "";
+    }
+
+    public void setHistoryQuery(String value) {
+        if (synchronizeSession()) {
+            historyQuery = value;
+        }
+    }
+
     private void loadSessions(int page) {
         requestedSessionPage = page;
         sessions = sessions.loading();
         request(Operation.SESSION_PAGE, () -> getSessions.execute(page, SESSION_PAGE_SIZE),
                 "Lỗi tải danh sách phiên chat.", result -> {
                     sessions = result.getStatus() == Resource.Status.SUCCESS
-                            ? sessions.loaded(result.getData(), page == 1, ChatSession::getId)
+                            ? acceptSessionPage(page, result.getData())
                             : sessions.failed(result.getMessage());
                     publish();
                 });
     }
 
-    private void loadMessages(int sessionId, int page) {
+    private ChatPageState<ChatSession> acceptSessionPage(int page, PagedResult<ChatSession> result) {
+        int total = result.getTotalItems();
+        int pages = result.getTotalPages();
+        long offset = (page - 1L) * SESSION_PAGE_SIZE;
+        long expectedPages = (total + (long) SESSION_PAGE_SIZE - 1) / SESSION_PAGE_SIZE;
+        long expectedItems = Math.max(0, Math.min(SESSION_PAGE_SIZE, total - offset));
+        boolean continued = page > 1;
+        if (result.getPage() != page || result.getPageSize() != SESSION_PAGE_SIZE || total < 0
+                || pages != expectedPages || result.getItems().size() != expectedItems
+                || (continued && (total != sessions.totalItems() || pages != sessions.totalPages()))) {
+            return sessions.reloadRequired();
+        }
+
+        Set<Integer> ids = new HashSet<>();
+        if (continued) {
+            for (ChatSession session : sessions.items()) {
+                ids.add(session.getId());
+            }
+        }
+        for (ChatSession session : result.getItems()) {
+            if (!ids.add(session.getId())) {
+                return sessions.reloadRequired();
+            }
+        }
+        return sessions.loaded(result, !continued, ChatSession::getId);
+    }
+
+    private void loadMessages(int sessionId, int page, HistoryLoad load) {
         requestedMessagePage = page;
+        requestedHistoryLoad = load;
         messages = messages.loading();
         request(Operation.MESSAGE_PAGE, () -> getMessages.execute(sessionId, page, MESSAGE_PAGE_SIZE),
                 "Lỗi tải danh sách tin nhắn.", result -> {
-                    messages = result.getStatus() == Resource.Status.SUCCESS
-                            ? messages.loaded(result.getData(), page == 1, ChatMessage::getId)
-                            : messages.failed(result.getMessage());
                     if (result.getStatus() == Resource.Status.SUCCESS) {
-                        sentMessages.removeIf(message -> hasLoadedMessage(message.getId()));
+                        acceptMessagePage(sessionId, page, load, result.getData());
+                    } else {
+                        messages = messages.failed(result.getMessage());
+                        publish();
                     }
-                    publish();
                 });
+    }
+
+    private void acceptMessagePage(int sessionId, int page, HistoryLoad load,
+                                   @Nullable PagedResult<ChatMessage> result) {
+        if (!validMessagePage(sessionId, page, load, result)) {
+            messages = messages.reloadRequired();
+        } else {
+            if (load == HistoryLoad.FIRST) {
+                // The API sorts ascending. Keep page one as a reusable oldest page and use
+                // its metadata to request the newest page before displaying the history.
+                firstMessagePage = result;
+                if (result.getTotalPages() > 1) {
+                    loadMessages(sessionId, result.getTotalPages(), HistoryLoad.NEWEST);
+                    return;
+                }
+            }
+            messages = load == HistoryLoad.OLDER
+                    ? messages.prepended(result, ChatMessage::getId)
+                    : messages.loaded(result, true, ChatMessage::getId);
+            sentMessages.removeIf(message -> hasLoadedMessage(message.getId()));
+        }
+        publish();
+    }
+
+    private boolean validMessagePage(int sessionId, int page, HistoryLoad load,
+                                     @Nullable PagedResult<ChatMessage> result) {
+        if (result == null || result.getPage() != page || result.getPageSize() != MESSAGE_PAGE_SIZE) {
+            return false;
+        }
+        int total = result.getTotalItems();
+        int pages = result.getTotalPages();
+        long offset = (page - 1L) * MESSAGE_PAGE_SIZE;
+        if (total < 0 || (page > 1 && offset >= total)
+                || pages != (total + (long) MESSAGE_PAGE_SIZE - 1) / MESSAGE_PAGE_SIZE
+                || result.getItems().size() != Math.min(MESSAGE_PAGE_SIZE, total - offset)
+                || (load != HistoryLoad.FIRST && (firstMessagePage == null
+                    || total != firstMessagePage.getTotalItems()))) {
+            return false;
+        }
+        Set<Integer> ids = new HashSet<>();
+        if (load == HistoryLoad.OLDER) {
+            for (ChatMessage message : messages.items()) {
+                ids.add(message.getId());
+            }
+        }
+        if (page > 1) {
+            if (load == HistoryLoad.OLDER && page != messages.page() - 1) {
+                return false;
+            }
+            for (ChatMessage message : firstMessagePage.getItems()) {
+                ids.add(message.getId());
+            }
+        }
+        for (ChatMessage message : result.getItems()) {
+            if (message.getChatSessionId() != sessionId || !ids.add(message.getId())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean hasLoadedMessage(int id) {
@@ -302,7 +464,11 @@ public class ChatViewModel extends ViewModel {
         openSessionId = null;
         sessions = ChatPageState.idle();
         messages = ChatPageState.idle();
+        firstMessagePage = null;
         sentMessages.clear();
+        drafts.clear();
+        unconfirmedDrafts.clear();
+        historyQuery = "";
         createAction = Resource.idle();
         sendAction = Resource.idle();
     }
@@ -313,11 +479,13 @@ public class ChatViewModel extends ViewModel {
         boolean active = !cleared && sessionManager.isCurrentSession(generation);
         if (!active) {
             state.setValue(new State(false, ChatPageState.idle(), null, ChatPageState.idle(),
-                    Collections.emptyList(), Resource.idle(), Resource.idle(), false));
+                    Collections.emptyList(), Resource.idle(), Resource.idle(), null, false));
             return;
         }
+        String unconfirmedDraft = unconfirmedDrafts.get(openSessionId);
         state.setValue(new State(true, sessions, openSessionId, messages, visible, createAction,
-                sendAction, pending.containsKey(Operation.SEND)));
+                unconfirmedDraft == null ? sendAction : Resource.unconfirmed(),
+                unconfirmedDraft, pending.containsKey(Operation.SEND)));
     }
 
     @Override

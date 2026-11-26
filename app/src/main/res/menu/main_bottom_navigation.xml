@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/navOverview"
+        android:icon="@drawable/ic_home"
+        android:title="@string/nav_overview" />
+    <item
+        android:id="@+id/navTransactions"
+        android:icon="@drawable/ic_wallet"
+        android:title="@string/nav_transactions" />
+    <item
+        android:id="@+id/navBudgets"
+        android:icon="@drawable/ic_budget_wallet"
+        android:title="@string/nav_budgets" />
+    <item
+        android:id="@+id/navCategories"
+        android:icon="@drawable/ic_tag"
+        android:title="@string/nav_categories" />
+    <item
+        android:id="@+id/navChatbot"
+        android:icon="@drawable/ic_lightbulb"
+        android:title="@string/nav_chat" />
+</menu>

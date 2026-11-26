@@ -2,9 +2,11 @@ package com.example.expensetracker.data.repository;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.example.expensetracker.data.remote.api.ChatApi;
+import com.example.expensetracker.data.remote.interceptor.AuthInterceptor.RequestSession;
 import com.example.expensetracker.data.remote.mapper.ChatMapper;
 import com.example.expensetracker.domain.common.Resource;
 import com.example.expensetracker.domain.model.ChatMessage;
@@ -108,11 +110,12 @@ public class ChatRepositoryImplTest {
 
         ChatMessage message = repository(201, success(
                 "{\"id\":8,\"chatSessionId\":4,\"role\":\"user\",\"content\":\"Server content\"}"))
-                .sendMessage(4, "Hello").timeout(5, TimeUnit.SECONDS).blockingGet().getData();
+                .sendMessage(4, "Hello", 3L).timeout(5, TimeUnit.SECONDS).blockingGet().getData();
         assertEquals(8, message.getId());
         assertTrue(message.isUserMessage());
         assertEquals("Server content", message.getContent());
         assertPost("/api/chat/sessions/4/messages", "{\"content\":\"Hello\"}");
+        assertEquals(new RequestSession(3L), request.get().tag(RequestSession.class));
     }
 
     @Test
@@ -129,10 +132,39 @@ public class ChatRepositoryImplTest {
     @Test
     public void connectionFailureReturnsResourceError() {
         Resource<ChatMessage> result = repository(0, "")
-                .sendMessage(4, "Hello").timeout(5, TimeUnit.SECONDS).blockingGet();
+                .sendMessage(4, "Hello", 3L).timeout(5, TimeUnit.SECONDS).blockingGet();
         assertEquals(Resource.Status.ERROR, result.getStatus());
         assertNull(result.getData());
         assertEquals("Lỗi kết nối máy chủ.", result.getMessage());
+    }
+
+    @Test
+    public void failureAfterBodyWriteIsUnconfirmedAndBodyCannotBeWrittenAgain() {
+        Resource<ChatMessage> result = repository(0, "", true)
+                .sendMessage(4, "Example", 3L).timeout(5, TimeUnit.SECONDS).blockingGet();
+
+        assertEquals(Resource.Status.UNCONFIRMED, result.getStatus());
+        assertNull(result.getData());
+        assertTrue(request.get().body().isOneShot());
+        assertThrows(IOException.class, () -> request.get().body().writeTo(new Buffer()));
+    }
+
+    @Test
+    public void sendDistinguishesConfirmedRejectionFromUnusableAcknowledgment() {
+        assertEquals(Resource.Status.ERROR, sendStatus(400, "{\"success\":false,\"message\":\"Rejected\"}", true));
+        assertEquals(Resource.Status.ERROR, sendStatus(401, "{}", true));
+        assertEquals(Resource.Status.UNCONFIRMED, sendStatus(200, "{\"message\":\"Unexpected response\"}", true));
+        assertEquals(Resource.Status.UNCONFIRMED, sendStatus(408, "{}", true));
+        assertEquals(Resource.Status.UNCONFIRMED, sendStatus(503, "{}", true));
+        assertEquals(Resource.Status.UNCONFIRMED, sendStatus(201, "", true));
+        assertEquals(Resource.Status.UNCONFIRMED, sendStatus(201, "{", true));
+        assertEquals(Resource.Status.UNCONFIRMED, sendStatus(201, success(
+                "{\"id\":8,\"chatSessionId\":5,\"role\":\"user\"}"), true));
+    }
+
+    private Resource.Status sendStatus(int status, String json, boolean writeBody) {
+        return repository(status, json, writeBody).sendMessage(4, "Example", 3L)
+                .timeout(5, TimeUnit.SECONDS).blockingGet().getStatus();
     }
 
     private void assertPost(String path, String json) throws IOException {
@@ -156,9 +188,16 @@ public class ChatRepositoryImplTest {
     }
 
     private ChatRepositoryImpl repository(int status, String json) {
+        return repository(status, json, false);
+    }
+
+    private ChatRepositoryImpl repository(int status, String json, boolean writeBody) {
         OkHttpClient client = new OkHttpClient.Builder()
                 .addInterceptor(chain -> {
                     request.set(chain.request());
+                    if (writeBody) {
+                        chain.request().body().writeTo(new Buffer());
+                    }
                     if (status == 0) {
                         throw new IOException("Test connection failure");
                     }

@@ -96,6 +96,7 @@ public final class NetworkModule {
                 .addInterceptor(loggingInterceptor)
                 .addInterceptor(authInterceptor)
                 .authenticator(tokenAuthenticator)
+                .addNetworkInterceptor(authInterceptor::guardSession)
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)

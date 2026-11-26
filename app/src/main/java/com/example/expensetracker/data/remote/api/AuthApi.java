@@ -7,6 +7,7 @@ import com.example.expensetracker.data.remote.dto.auth.RegisterRequestDto;
 
 import retrofit2.Call;
 import retrofit2.http.Body;
+import retrofit2.http.Header;
 import retrofit2.http.POST;
 
 public interface AuthApi {
@@ -24,5 +25,6 @@ public interface AuthApi {
 
     @POST("api/auth/logout")
     Call<Void> logout(
+            @Header("Authorization") String authorization,
             @Body RefreshTokenRequestDto request);
 }

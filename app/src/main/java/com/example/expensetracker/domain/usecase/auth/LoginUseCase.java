@@ -23,12 +23,15 @@ public final class LoginUseCase {
     public Single<AuthResponseDto> execute(
             String username,
             String password) {
-        return authRepository
-                .login(username, password)
-                .flatMap(response ->
-                        authRepository
-                                .saveTokenData(response)
-                                .doOnComplete(sessionManager::reset)
-                                .andThen(Single.just(response)));
+        return Single.defer(() -> {
+            long generation = sessionManager.getSessionGeneration();
+            return authRepository.login(username, password)
+                    .map(response -> {
+                        if (!sessionManager.activateSession(generation, authRepository.saveTokenData(response))) {
+                            throw new IllegalStateException("Authentication session changed during login.");
+                        }
+                        return response;
+                    });
+        });
     }
 }

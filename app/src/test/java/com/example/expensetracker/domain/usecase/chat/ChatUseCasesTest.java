@@ -73,19 +73,20 @@ public class ChatUseCasesTest {
     public void sendMessageForwardsOriginalContentAtLengthLimitAndReturnsRepositoryMessage() {
         String content = "\u0085" + "a".repeat(8000) + "\u202f";
 
-        assertSame(repository.message, sendMessage.execute(7, content).blockingGet());
+        assertSame(repository.message, sendMessage.execute(7, content, 3L).blockingGet());
         assertEquals(7, repository.sessionId);
+        assertEquals(3L, repository.generation);
         assertEquals(content, repository.text);
         assertEquals(1, repository.calls);
     }
 
     @Test
     public void sendMessageRejectsInvalidSessionBlankContentAndOverlongContent() {
-        assertInvalid(sendMessage.execute(-1, "Test"));
-        assertInvalid(sendMessage.execute(7, null));
-        assertInvalid(sendMessage.execute(7, ""));
-        assertInvalid(sendMessage.execute(7, " \t\n\u00a0\u0085\u202f"));
-        assertInvalid(sendMessage.execute(7, "a".repeat(8001)));
+        assertInvalid(sendMessage.execute(-1, "Test", 3L));
+        assertInvalid(sendMessage.execute(7, null, 3L));
+        assertInvalid(sendMessage.execute(7, "", 3L));
+        assertInvalid(sendMessage.execute(7, " \t\n\u00a0\u0085\u202f", 3L));
+        assertInvalid(sendMessage.execute(7, "a".repeat(8001), 3L));
     }
 
     @Test
@@ -98,7 +99,7 @@ public class ChatUseCasesTest {
         assertSame(repository.sessions, getSessions.execute(1, 20).blockingGet());
         assertSame(repository.session, createSession.execute("Test").blockingGet());
         assertSame(repository.messages, getMessages.execute(7, 1, 30).blockingGet());
-        assertSame(repository.message, sendMessage.execute(7, "Test").blockingGet());
+        assertSame(repository.message, sendMessage.execute(7, "Test", 3L).blockingGet());
         assertEquals(4, repository.calls);
     }
 
@@ -112,6 +113,7 @@ public class ChatUseCasesTest {
     private static final class RecordingRepository implements ChatRepository {
         private int calls;
         private int sessionId;
+        private long generation;
         private int page;
         private int pageSize;
         private String text;
@@ -150,9 +152,10 @@ public class ChatUseCasesTest {
         }
 
         @Override
-        public Single<Resource<ChatMessage>> sendMessage(int sessionId, String content) {
+        public Single<Resource<ChatMessage>> sendMessage(int sessionId, String content, long generation) {
             calls++;
             this.sessionId = sessionId;
+            this.generation = generation;
             text = content;
             return Single.just(message);
         }

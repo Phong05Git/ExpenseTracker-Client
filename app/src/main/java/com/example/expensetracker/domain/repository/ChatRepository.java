@@ -14,5 +14,5 @@ public interface ChatRepository {
 
     Single<Resource<PagedResult<ChatMessage>>> getMessages(int sessionId, int page, int pageSize);
 
-    Single<Resource<ChatMessage>> sendMessage(int sessionId, String content);
+    Single<Resource<ChatMessage>> sendMessage(int sessionId, String content, long generation);
 }

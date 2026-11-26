@@ -21,6 +21,7 @@ public interface AuthRepository {
             String refreshToken);
 
     Completable logout(
+            String accessToken,
             String refreshToken);
 
     Completable saveTokenData(

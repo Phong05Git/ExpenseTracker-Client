@@ -61,6 +61,7 @@ final class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.R
     @Override
     public void onBindViewHolder(@NonNull Row holder, int position) {
         ChatMessage message = items.get(position);
+        holder.messageId = message.getId();
         if (message.isUserMessage() || message.isAssistantMessage()) {
             holder.role.setVisibility(View.VISIBLE);
             holder.role.setText(message.isUserMessage() ? R.string.chat_role_user : R.string.chat_role_assistant);
@@ -76,6 +77,7 @@ final class ChatMessageAdapter extends RecyclerView.Adapter<ChatMessageAdapter.R
     }
 
     static final class Row extends RecyclerView.ViewHolder {
+        int messageId;
         private final TextView role;
         private final TextView content;
 

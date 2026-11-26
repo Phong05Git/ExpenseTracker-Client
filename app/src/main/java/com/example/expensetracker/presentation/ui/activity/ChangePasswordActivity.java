@@ -22,6 +22,7 @@ import javax.inject.Inject;
 
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import retrofit2.HttpException;
@@ -106,6 +107,7 @@ public final class ChangePasswordActivity
         if (!valid) return;
 
         buttonSave.setEnabled(false);
+        long generation = sessionManager.getSessionGeneration();
 
         disposables.add(
                 changePasswordUseCase
@@ -117,25 +119,28 @@ public final class ChangePasswordActivity
                         .observeOn(
                                 AndroidSchedulers.mainThread())
                         .subscribe(
-                                this::onChangePasswordSuccess,
+                                () -> onChangePasswordSuccess(generation),
                                 this::onChangePasswordError));
     }
 
-    private void onChangePasswordSuccess() {
+    private void onChangePasswordSuccess(long generation) {
         disposables.add(
-                tokenManager
-                        .clear()
+                Single.fromCallable(() -> sessionManager.expireSession(generation, tokenManager.clear()))
                         .subscribeOn(
                                 Schedulers.io())
                         .observeOn(
                                 AndroidSchedulers.mainThread())
                         .subscribe(
-                                () -> {
-                                    sessionManager.reset();
-                                    openLoginScreen();
+                                expired -> {
+                                    if (expired && sessionManager.isSessionExpired()) {
+                                        openLoginScreen();
+                                    }
                                 },
-                                throwable ->
-                                        openLoginScreen()));
+                                throwable -> {
+                                    if (sessionManager.isSessionExpired()) {
+                                        openLoginScreen();
+                                    }
+                                }));
     }
 
     private void openLoginScreen() {

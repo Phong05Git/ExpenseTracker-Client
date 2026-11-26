@@ -3,6 +3,7 @@ package com.example.expensetracker.presentation.ui.fragment.chatbot;
 import android.os.Bundle;
 import android.view.View;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -18,6 +19,8 @@ import dagger.hilt.android.AndroidEntryPoint;
 
 @AndroidEntryPoint
 public final class ChatbotFragment extends Fragment {
+    private ChatScreen screen;
+
     public ChatbotFragment() {
         super(R.layout.fragment_chatbot);
     }
@@ -26,7 +29,16 @@ public final class ChatbotFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         ChatViewModel viewModel = new ViewModelProvider(this).get(ChatViewModel.class);
-        ChatScreen screen = new ChatScreen(view, new ChatScreen.Actions() {
+        OnBackPressedCallback back = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                if (screen != null) {
+                    screen.closeDrawer();
+                }
+            }
+        };
+        requireActivity().getOnBackPressedDispatcher().addCallback(getViewLifecycleOwner(), back);
+        screen = new ChatScreen(view, new ChatScreen.Actions() {
             @Override
             public void createSession() {
                 viewModel.createSession(null);
@@ -51,6 +63,11 @@ public final class ChatbotFragment extends Fragment {
             }
 
             @Override
+            public void reloadSessions() {
+                viewModel.refreshSessions();
+            }
+
+            @Override
             public void loadMessages(int sessionId, boolean retry) {
                 if (!isSelected(viewModel, sessionId)) {
                     return;
@@ -58,8 +75,13 @@ public final class ChatbotFragment extends Fragment {
                 if (retry) {
                     viewModel.retryMessages();
                 } else {
-                    viewModel.loadNextMessages();
+                    viewModel.loadOlderMessages();
                 }
+            }
+
+            @Override
+            public void reloadMessages() {
+                viewModel.refreshMessages();
             }
 
             @Override
@@ -68,13 +90,81 @@ public final class ChatbotFragment extends Fragment {
                     viewModel.sendMessage(content);
                 }
             }
-        });
+
+            @Override
+            public void reloadUnconfirmedHistory(int sessionId) {
+                if (isSelected(viewModel, sessionId)) {
+                    viewModel.reconcileUnconfirmedSend();
+                }
+            }
+
+            @Override
+            public void discardUnconfirmedDraft(int sessionId) {
+                if (isSelected(viewModel, sessionId)) {
+                    viewModel.discardUnconfirmedDraft();
+                }
+            }
+
+            @Override
+            public String draftFor(int sessionId) {
+                return viewModel.draftFor(sessionId);
+            }
+
+            @Override
+            public void updateDraft(int sessionId, String text) {
+                viewModel.updateDraft(sessionId, text);
+            }
+
+            @Override
+            public String searchQuery() {
+                return viewModel.getHistoryQuery();
+            }
+
+            @Override
+            public void updateSearchQuery(String query) {
+                viewModel.setHistoryQuery(query);
+            }
+        }, () -> back.setEnabled(screen != null && screen.handlesBack()), savedInstanceState);
         viewModel.getState().observe(getViewLifecycleOwner(), state -> {
             screen.render(state);
             if (state.sessionActive() && state.sessions().status() == ChatPageState.Status.IDLE) {
                 viewModel.loadNextSessions();
             }
         });
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        screen.setVisible(!isHidden());
+    }
+
+    @Override
+    public void onPause() {
+        screen.setVisible(false);
+        super.onPause();
+    }
+
+    @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (screen != null) {
+            screen.setVisible(isResumed() && !hidden);
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (screen != null) {
+            screen.savePosition(outState);
+        }
+    }
+
+    @Override
+    public void onDestroyView() {
+        screen = null;
+        super.onDestroyView();
     }
 
     private static boolean isSelected(ChatViewModel viewModel, int sessionId) {

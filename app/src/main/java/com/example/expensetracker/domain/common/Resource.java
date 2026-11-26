@@ -5,7 +5,8 @@ public final class Resource<T> {
         IDLE,
         LOADING,
         SUCCESS,
-        ERROR
+        ERROR,
+        UNCONFIRMED
     }
 
     private final Status status;
@@ -53,6 +54,10 @@ public final class Resource<T> {
 
     public Status getStatus() {
         return status;
+    }
+
+    public static <T> Resource<T> unconfirmed() {
+        return new Resource<>(Status.UNCONFIRMED, null, null);
     }
 
     public T getData() {

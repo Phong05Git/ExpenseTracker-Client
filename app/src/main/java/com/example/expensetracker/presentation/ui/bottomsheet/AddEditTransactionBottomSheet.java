@@ -13,6 +13,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.lifecycle.ViewModelProvider;
 
 import com.example.expensetracker.R;
 import com.example.expensetracker.domain.model.Transaction;
@@ -31,6 +32,12 @@ public class AddEditTransactionBottomSheet extends BottomSheetDialogFragment {
 
     public static final String TRANSACTION_CHANGED_RESULT = "transaction_changed";
     public static final String TRANSACTION_CHANGED_BUNDLE = "changed";
+
+    private static final String ARG_CREATE = "create_transaction";
+    private static final String STATE_CATEGORY_ID = "category_id";
+    private static final String STATE_CATEGORY_NAME = "category_name";
+    private static final String STATE_TYPE = "type";
+    private static final String STATE_DATE = "date";
 
     private TransactionViewModel viewModel;
     private Transaction transaction;
@@ -51,9 +58,11 @@ public class AddEditTransactionBottomSheet extends BottomSheetDialogFragment {
     private Calendar selectedDate;
     private boolean isFormattingAmount;
 
-    public static AddEditTransactionBottomSheet newCreateInstance(TransactionViewModel viewModel) {
+    public static AddEditTransactionBottomSheet newCreateInstance() {
         AddEditTransactionBottomSheet sheet = new AddEditTransactionBottomSheet();
-        sheet.viewModel = viewModel;
+        Bundle args = new Bundle();
+        args.putBoolean(ARG_CREATE, true);
+        sheet.setArguments(args);
         return sheet;
     }
 
@@ -79,11 +88,38 @@ public class AddEditTransactionBottomSheet extends BottomSheetDialogFragment {
             @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
+        if (isCreateMode()) {
+            viewModel = new ViewModelProvider(requireActivity()).get(TransactionViewModel.class);
+        }
         initializeViews(view);
         initializeData();
+        if (isCreateMode() && savedInstanceState != null) {
+            selectedCategoryId = savedInstanceState.getInt(STATE_CATEGORY_ID, selectedCategoryId);
+            selectedCategoryName = savedInstanceState.getString(STATE_CATEGORY_NAME, selectedCategoryName);
+            selectedType = savedInstanceState.getInt(STATE_TYPE, selectedType);
+            selectedDate.setTimeInMillis(savedInstanceState.getLong(STATE_DATE, selectedDate.getTimeInMillis()));
+            updateTypeSelection();
+            updateCategoryText();
+            updateDateText();
+        }
         setupAmountFormatter();
         setupListeners(view);
         observeActions();
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (isCreateMode() && selectedDate != null) {
+            outState.putInt(STATE_CATEGORY_ID, selectedCategoryId);
+            outState.putString(STATE_CATEGORY_NAME, selectedCategoryName);
+            outState.putInt(STATE_TYPE, selectedType);
+            outState.putLong(STATE_DATE, selectedDate.getTimeInMillis());
+        }
+    }
+
+    private boolean isCreateMode() {
+        return getArguments() != null && getArguments().getBoolean(ARG_CREATE);
     }
 
     private void initializeViews(View view) {
@@ -104,7 +140,7 @@ public class AddEditTransactionBottomSheet extends BottomSheetDialogFragment {
         selectedDate = Calendar.getInstance();
 
         if (transaction == null) {
-            tvTitle.setText("Thêm giao dịch");
+            tvTitle.setText(R.string.add_transaction);
             selectedType = 2;
             selectedCategoryId = -1;
             selectedCategoryName = "";

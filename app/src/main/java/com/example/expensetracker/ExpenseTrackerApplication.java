@@ -152,13 +152,12 @@ public class ExpenseTrackerApplication extends Application {
                     "Debugger detected in security test build.");
         }
 
+        long generation = sessionManager.getSessionGeneration();
         new Thread(() -> {
             try {
-                tokenManager.clear().blockingAwait();
-            } catch (Exception ignored) {
+                sessionManager.expireSession(generation, tokenManager.clear());
+            } catch (RuntimeException ignored) {
             }
-
-            sessionManager.invalidateSession();
 
             Activity activity = currentActivity;
 

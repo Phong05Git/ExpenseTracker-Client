@@ -1,19 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="chat_title">Trợ lý tài chính</string>
-    <string name="chat_create">Phiên mới</string>
+    <string name="chat_title">Chat tài chính</string>
+    <string name="chat_create">Cuộc trò chuyện mới</string>
+    <string name="chat_open_history">Mở lịch sử trò chuyện</string>
+    <string name="chat_close_history">Đóng lịch sử trò chuyện</string>
+    <string name="chat_history">Lịch sử trò chuyện</string>
+    <string name="chat_search_history">Tìm theo tiêu đề</string>
+    <string name="chat_search_scope">Tìm trong các cuộc trò chuyện đã tải.</string>
+    <string name="chat_search_empty">Không có kết quả trong các phiên đã tải.</string>
     <string name="chat_sign_in">Đăng nhập để xem phiên chat.</string>
     <string name="chat_choose_session">Chọn hoặc tạo phiên để xem tin nhắn.</string>
     <string name="chat_no_sessions">Chưa có phiên chat.</string>
     <string name="chat_no_messages">Chưa có tin nhắn trong phiên này.</string>
     <string name="chat_loading_sessions">Đang tải phiên chat…</string>
     <string name="chat_loading_messages">Đang tải tin nhắn…</string>
-    <string name="chat_more_sessions">Thêm phiên</string>
-    <string name="chat_more_messages">Thêm tin nhắn</string>
+    <string name="chat_sessions_reload_required">Danh sách phiên đã thay đổi hoặc tải chưa đủ.</string>
+    <string name="chat_reload_sessions">Tải lại danh sách</string>
+    <string name="chat_messages_reload_required">Lịch sử đã thay đổi. Tải lại để tiếp tục.</string>
     <string name="chat_retry">Thử lại</string>
     <string name="chat_creating">Đang tạo phiên…</string>
     <string name="chat_sending">Đang gửi tin nhắn…</string>
     <string name="chat_send">Gửi tin nhắn</string>
+    <string name="chat_send_unconfirmed">Chưa xác nhận đã gửi. Tin nhắn có thể đã được lưu. Tải lại lịch sử để kiểm tra. Bỏ bản nháp không xóa tin đã lưu.</string>
+    <string name="chat_reload_after_send">Tải lại lịch sử</string>
+    <string name="chat_discard_unconfirmed_draft">Bỏ bản nháp</string>
     <string name="chat_message_hint">Nhập tin nhắn…</string>
     <string name="chat_role_user">Bạn</string>
     <string name="chat_role_assistant">Trợ lý</string>

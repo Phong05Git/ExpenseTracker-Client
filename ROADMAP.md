@@ -21,6 +21,10 @@ UI-5.1.1–UI-5.1.6.2: hoàn thành theo xác nhận người dùng; cần đố
 | UI-5.1.6.5 | Android | ViewModel |
 | UI-5.1.6.6 | Android | UI Integration |
 | UI-5.1.6.7 | Both | Integration |
+| UI-5.1.6.8A | Android | Bottom Navigation và FAB |
+| UI-5.1.6.8B | Android | Thiết kế lại Chat và lịch sử hội thoại |
+
+G1 đang IN PROGRESS. Thứ tự đã duyệt cho phần còn lại của G1 là hoàn thiện UI-5.1.6.7.7H.3B-FIX (bằng chứng HTTP và UI), UI-5.1.6.8A, UI-5.1.6.8B, kiểm thử hồi quy, Live Foundation trên giao diện mới, rồi G1 sign-off. Xem điều kiện chuyển bước và nghiệm thu tại [G1](docs/phases/G1_CHAT_PERSISTENCE.md).
 
 ### [G2 — Local Infrastructure và TLS](docs/phases/G2_LOCAL_TLS.md)
 | Mã | Chủ trì | Nhiệm vụ |

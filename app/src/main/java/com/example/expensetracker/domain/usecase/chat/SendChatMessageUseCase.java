@@ -18,7 +18,7 @@ public class SendChatMessageUseCase {
         this.chatRepository = chatRepository;
     }
 
-    public Single<Resource<ChatMessage>> execute(int sessionId, String content) {
+    public Single<Resource<ChatMessage>> execute(int sessionId, String content, long generation) {
         if (sessionId <= 0) {
             return Single.just(Resource.error(ChatInput.INVALID_SESSION));
         }
@@ -30,6 +30,6 @@ public class SendChatMessageUseCase {
             return Single.just(Resource.error("Nội dung tin nhắn không được vượt quá "
                     + MAX_MESSAGE_LENGTH + " ký tự."));
         }
-        return chatRepository.sendMessage(sessionId, content);
+        return chatRepository.sendMessage(sessionId, content, generation);
     }
 }

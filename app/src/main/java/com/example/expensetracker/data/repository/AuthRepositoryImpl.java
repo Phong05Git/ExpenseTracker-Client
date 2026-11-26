@@ -69,9 +69,11 @@ public final class AuthRepositoryImpl implements AuthRepository {
 
     @Override
     public Completable logout(
+            String accessToken,
             String refreshToken) {
         return executeLogout(
                 authApi.logout(
+                        "Bearer " + accessToken,
                         new RefreshTokenRequestDto(
                                 refreshToken)));
     }
